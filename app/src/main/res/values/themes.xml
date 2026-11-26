@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.DroidBuild" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- Plain white window background only. The icon must NOT live here: the window background
+             stays visible during navigation transitions, so an icon here would flash on every page
+             switch. The real splash is drawn by Compose in MainActivity. -->
+        <item name="android:windowBackground">@android:color/white</item>
+    </style>
+</resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- App private files. -->
+    <files-path name="files" path="." />
+    <cache-path name="cache" path="." />
+    <!-- Shared/external storage (covers Documents/DroidBuild). -->
+    <external-path name="external" path="." />
+    <external-files-path name="external_files" path="." />
+    <root-path name="root" path="." />
+</paths>

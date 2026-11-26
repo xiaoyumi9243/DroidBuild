@@ -1,0 +1,22 @@
+apply plugin: 'com.android.application'
+__KOTLIN_PLUGINS__
+
+android {
+    namespace '__PKG__'
+    compileSdk __COMPILE_SDK__
+    buildToolsVersion '__BUILD_TOOLS__'
+    defaultConfig {
+        applicationId '__PKG__'
+        minSdk __MIN_SDK__
+        targetSdk __TARGET_SDK__
+        versionCode 1
+        versionName '1.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+__KOTLIN_OPTIONS__}
+dependencies {
+    // 最小示例不依赖任何第三方库
+}
