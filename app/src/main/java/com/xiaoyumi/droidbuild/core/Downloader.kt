@@ -1,5 +1,8 @@
 package com.xiaoyumi.droidbuild.core
 
+import com.xiaoyumi.droidbuild.I18n
+import com.xiaoyumi.droidbuild.R
+
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
@@ -140,7 +143,7 @@ object Downloader {
                 try { Thread.sleep(waitMs) } catch (_: InterruptedException) {}
             }
         }
-        throw IllegalStateException("重试后下载失败：${lastError?.message ?: url}")
+        throw IllegalStateException(I18n.s(R.string.download_failed_retry, lastError?.message ?: url))
     }
 
     /** Extract a zip while preserving Unix permissions stored in the entries. */

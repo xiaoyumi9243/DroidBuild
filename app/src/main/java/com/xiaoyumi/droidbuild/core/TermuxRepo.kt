@@ -1,5 +1,8 @@
 package com.xiaoyumi.droidbuild.core
 
+import com.xiaoyumi.droidbuild.I18n
+import com.xiaoyumi.droidbuild.R
+
 import java.io.File
 import java.util.ArrayDeque
 
@@ -37,21 +40,21 @@ class TermuxRepo(private val cache: File, private val region: String = "us") {
             var lastError: Throwable? = null
             for (base in ToolManifest.repoBases(region)) {
                 try {
-                    onLog("正在获取软件源索引: $base")
+                    onLog(I18n.s(R.string.repo_index_fetching, base))
                     Downloader.download("$base/${ToolManifest.INDEX_PATH}", cached) { _, _, _ -> }
                     chosenBase = base
                     break
                 } catch (t: Throwable) {
                     lastError = t
-                    onLog("索引获取失败，尝试下一镜像")
+                    onLog(I18n.s(R.string.repo_index_next_mirror))
                 }
             }
-            if (chosenBase == null) throw lastError ?: IllegalStateException("无法获取 Termux 软件源索引")
+            if (chosenBase == null) throw lastError ?: IllegalStateException(I18n.s(R.string.repo_index_unavailable))
         }
         if (chosenBase == null) chosenBase = ToolManifest.repoBases(region).first()
 
         val parsed = parse(cached.readText())
-        require(parsed.isNotEmpty()) { "软件源索引为空或格式异常" }
+        require(parsed.isNotEmpty()) { I18n.s(R.string.repo_index_invalid) }
         index = parsed
         return parsed
     }
@@ -78,7 +81,7 @@ class TermuxRepo(private val cache: File, private val region: String = "us") {
         var idx = loadIndex(onLog)
         // A package absent from the index may simply be newer than the cached snapshot.
         if (roots.any { it !in idx }) {
-            onLog("索引中缺少 ${roots.filter { it !in idx }.joinToString()}，刷新索引")
+            onLog(I18n.s(R.string.repo_index_missing, roots.filter { it !in idx }.joinToString()))
             idx = refreshIndex(onLog)
         }
         val ordered = LinkedHashMap<String, Entry>()
@@ -89,7 +92,7 @@ class TermuxRepo(private val cache: File, private val region: String = "us") {
             if (ordered.containsKey(name)) continue
             val entry = idx[name]
             if (entry == null) {
-                onLog("跳过缺失依赖：$name")
+                onLog(I18n.s(R.string.repo_skip_missing_dep, name))
                 continue
             }
             ordered[name] = entry

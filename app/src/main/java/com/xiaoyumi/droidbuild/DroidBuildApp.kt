@@ -28,6 +28,7 @@ class DroidBuildApp : Application() {
             } else null
         }.getOrNull()
         prefs = Prefs(this)
+        I18n.init(this, prefs)
         envManager = EnvManager(this, prefs.activeEnvId())
     }
 

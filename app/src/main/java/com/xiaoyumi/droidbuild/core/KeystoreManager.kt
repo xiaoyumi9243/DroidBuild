@@ -1,5 +1,8 @@
 package com.xiaoyumi.droidbuild.core
 
+import com.xiaoyumi.droidbuild.I18n
+import com.xiaoyumi.droidbuild.R
+
 import com.xiaoyumi.droidbuild.data.EnvConfig
 import com.xiaoyumi.droidbuild.data.KeystoreInfo
 import java.io.File
@@ -96,7 +99,7 @@ class KeystoreManager(private val env: EnvManager) {
         }
         val out = exec(cfg, cmd)
         if (!out.ok || !target.exists()) {
-            throw IllegalStateException("生成签名密钥失败：${tail(out.log)}")
+            throw IllegalStateException(I18n.s(R.string.ks_create_failed, tail(out.log)))
         }
         KeystoreInfo(
             name = name,
@@ -123,7 +126,7 @@ class KeystoreManager(private val env: EnvManager) {
         keyPassword: String,
     ): Result<KeystoreInfo> = runCatching {
         val file = File(info.path)
-        if (!file.exists()) throw IllegalStateException("签名密钥文件不存在：${info.path}")
+        if (!file.exists()) throw IllegalStateException(I18n.s(R.string.ks_file_missing, info.path))
         val listCmd = buildString {
             append(java(cfg))
             append(" -Djava.io.tmpdir=").append(quote(env.tmp.absolutePath))
@@ -135,7 +138,7 @@ class KeystoreManager(private val env: EnvManager) {
         }
         val listOut = exec(cfg, listCmd)
         if (!listOut.ok) {
-            throw IllegalStateException("导入失败：密码或别名错误")
+            throw IllegalStateException(I18n.s(R.string.ks_wrong_credentials))
         }
         // `-list` only checks the store password; a wrong key password would pass here and only
         // fail later inside apksigner. `-keypasswd` setting the same password actually unlocks
@@ -153,7 +156,7 @@ class KeystoreManager(private val env: EnvManager) {
         }
         val keyCheckOut = exec(cfg, keyCheckCmd)
         if (!keyCheckOut.ok) {
-            throw IllegalStateException("导入失败：密钥密码错误")
+            throw IllegalStateException(I18n.s(R.string.ks_wrong_key_password))
         }
         info.copy(
             alias = alias,
@@ -217,7 +220,7 @@ class KeystoreManager(private val env: EnvManager) {
             // 2. apksigner sign --ks ... --out ... (jar invoked directly: its wrapper script's
             // shebang points at a path that does not exist in our sandbox).
             val jar = File(bt, "lib/apksigner.jar")
-            if (!jar.exists()) throw IllegalStateException("找不到 apksigner.jar：${jar.absolutePath}")
+            if (!jar.exists()) throw IllegalStateException(I18n.s(R.string.ks_apksigner_missing, jar.absolutePath))
             output.delete()
             val signCmd = buildString {
                 append(java(cfg))
@@ -238,7 +241,7 @@ class KeystoreManager(private val env: EnvManager) {
             }
             val signOut = exec(cfg, signCmd)
             if (!signOut.ok || !output.exists()) {
-                throw IllegalStateException("签名失败：${tail(signOut.log)}")
+                throw IllegalStateException(I18n.s(R.string.ks_sign_failed, tail(signOut.log)))
             }
             if (toSign == aligned) aligned.delete()
         }
@@ -255,8 +258,8 @@ class KeystoreManager(private val env: EnvManager) {
     fun inspectSignature(cfg: EnvConfig, apk: File): Result<SignatureReport> = runCatching {
         val bt = env.buildToolsDirFor(cfg.sdkApi)
         val jar = File(bt, "lib/apksigner.jar")
-        if (!jar.exists()) throw IllegalStateException("找不到 apksigner.jar：${jar.absolutePath}")
-        if (!apk.exists()) throw IllegalStateException("APK 不存在：${apk.absolutePath}")
+        if (!jar.exists()) throw IllegalStateException(I18n.s(R.string.ks_apksigner_missing, jar.absolutePath))
+        if (!apk.exists()) throw IllegalStateException(I18n.s(R.string.ks_apk_missing, apk.absolutePath))
 
         val cmd = buildString {
             append(java(cfg))

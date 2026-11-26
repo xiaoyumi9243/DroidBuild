@@ -1,5 +1,7 @@
 package com.xiaoyumi.droidbuild.core
 
+import com.xiaoyumi.droidbuild.I18n
+import com.xiaoyumi.droidbuild.R
 import com.xiaoyumi.droidbuild.data.EnvConfig
 import java.io.File
 import java.nio.file.Files
@@ -37,9 +39,9 @@ class EnvInstaller(private val env: EnvManager) {
         repo = TermuxRepo(env.cache, config.sourceRegion)
 
         // 1. Termux bootstrap ---------------------------------------------------------------
-        emit(InstallEvent.Stage("正在安装 Termux 引导环境"))
+        emit(InstallEvent.Stage(I18n.s(R.string.install_stage_bootstrap)))
         if (env.isDone("bootstrap") && env.isBootstrapReady()) {
-            emit(InstallEvent.Log("引导环境已存在，跳过"))
+            emit(InstallEvent.Log(I18n.s(R.string.install_log_bootstrap_exists)))
         } else {
             installBootstrap(emit)
             if (env.isBootstrapReady()) env.markDone("bootstrap")
@@ -60,30 +62,30 @@ class EnvInstaller(private val env: EnvManager) {
             // C/C++ host-side tooling: CMake drives the NDK toolchain, Ninja executes the build.
             if (config.includeNdk) addAll(ToolManifest.NDK_PACKAGES)
         }
-        emit(InstallEvent.Stage("正在解析软件源与依赖"))
+        emit(InstallEvent.Stage(I18n.s(R.string.install_stage_resolve)))
         val resolution = repo.resolve(roots) { emit(InstallEvent.Log(it)) }
-        emit(InstallEvent.Log("待安装软件包：${resolution.packages.size} 个"))
+        emit(InstallEvent.Log(I18n.s(R.string.install_log_packages_count, resolution.packages.size)))
 
         // 3. Install packages with retry rounds; failures are collected, not fatal ----------
         val pending = resolution.packages.toMutableList()
         for (round in 1..MAX_ROUNDS) {
             if (pending.isEmpty()) break
-            emit(InstallEvent.Log("\n== 第 $round 轮安装，待处理 ${pending.size} 个 =="))
+            emit(InstallEvent.Log(I18n.s(R.string.install_log_round, round, pending.size)))
             val failed = mutableListOf<TermuxRepo.Entry>()
             pending.forEachIndexed { i, entry ->
                 val marker = "pkg.${entry.name}"
                 if (env.isDone(marker)) {
-                    emit(InstallEvent.Log("✓ ${entry.name} 已安装，跳过") )
+                    emit(InstallEvent.Log(I18n.s(R.string.install_log_pkg_skipped, entry.name)))
                     return@forEachIndexed
                 }
-                emit(InstallEvent.Stage("正在安装 ${entry.name} ${entry.version}"))
+                emit(InstallEvent.Stage(I18n.s(R.string.install_stage_package, entry.name, entry.version)))
                 val ok = try {
                     installDeb(entry, resolution.baseUrl, i, pending.size, emit)
                     env.markDone(marker)
-                    emit(InstallEvent.Log("✓ ${entry.name} 完成"))
+                    emit(InstallEvent.Log(I18n.s(R.string.install_log_pkg_done, entry.name)))
                     true
                 } catch (t: Throwable) {
-                    emit(InstallEvent.Log("✗ ${entry.name} 失败: ${t.message}，稍后重试"))
+                    emit(InstallEvent.Log(I18n.s(R.string.install_log_pkg_failed, entry.name, t.message ?: "")))
                     failed.add(entry)
                     false
                 }
@@ -92,8 +94,11 @@ class EnvInstaller(private val env: EnvManager) {
         }
         if (pending.isNotEmpty()) {
             throw IllegalStateException(
-                "重试 $MAX_ROUNDS 轮后仍失败：${pending.joinToString { it.name }}" +
-                    "可重试，已完成部分不会重复下载"
+                I18n.s(
+                    R.string.install_error_packages,
+                    MAX_ROUNDS,
+                    pending.joinToString { it.name },
+                )
             )
         }
         // New packages may add shebang scripts; regenerate wrappers for them.
@@ -102,10 +107,10 @@ class EnvInstaller(private val env: EnvManager) {
         rebuildWrappers(emit)
 
         // 4. Gradle (portable zip, version matched to the selected AGP) --------------------
-        emit(InstallEvent.Stage("正在安装 Gradle ${cfg.gradleVersion}"))
+        emit(InstallEvent.Stage(I18n.s(R.string.install_stage_gradle, cfg.gradleVersion)))
         val gradleMarker = "gradle.${cfg.gradleVersion}"
         if (env.isDone(gradleMarker)) {
-            emit(InstallEvent.Log("Gradle 已存在，跳过"))
+            emit(InstallEvent.Log(I18n.s(R.string.install_log_gradle_exists)))
         } else {
             val g = File(env.archives, "gradle-${cfg.gradleVersion}.zip")
             var lastError: Throwable? = null
@@ -119,31 +124,31 @@ class EnvInstaller(private val env: EnvManager) {
                     ok = true; break
                 } catch (t: Throwable) {
                     lastError = t
-                    emit(InstallEvent.Log("源不可用，切换镜像"))
+                    emit(InstallEvent.Log(I18n.s(R.string.install_log_switch_mirror)))
                 }
             }
-            if (!ok) throw IllegalStateException("Gradle 全部下载源失败：${lastError?.message}")
+            if (!ok) throw IllegalStateException(I18n.s(R.string.install_error_gradle, lastError?.message ?: ""))
             val tools = File(env.root, "tools").apply { mkdirs() }
             Downloader.unzip(g, tools)
             env.markDone(gradleMarker)
         }
 
         // 5. Android platform (android.jar) ------------------------------------------------
-        emit(InstallEvent.Stage("正在安装 Android SDK Platform ${config.sdkApi}"))
+        emit(InstallEvent.Stage(I18n.s(R.string.install_stage_platform, config.sdkApi)))
         installPlatform(config.sdkApi, emit)
 
-        emit(InstallEvent.Stage("正在安装 Android Build-Tools ${ToolManifest.buildToolsVersion(config.sdkApi)}"))
+        emit(InstallEvent.Stage(I18n.s(R.string.install_stage_build_tools, ToolManifest.buildToolsVersion(config.sdkApi))))
         installBuildTools(config.sdkApi, emit)
 
-        emit(InstallEvent.Stage("正在写入 Android SDK 许可证"))
+        emit(InstallEvent.Stage(I18n.s(R.string.install_stage_licenses)))
         acceptLicenses(emit)
 
         if (config.includeNdk) {
-            emit(InstallEvent.Stage("正在安装 Android NDK（C/C++）"))
+            emit(InstallEvent.Stage(I18n.s(R.string.install_stage_ndk)))
             installNdk(emit)
         }
 
-        emit(InstallEvent.Stage("安装完成"))
+        emit(InstallEvent.Stage(I18n.s(R.string.install_stage_done)))
     }
 
     /**
@@ -166,7 +171,7 @@ class EnvInstaller(private val env: EnvManager) {
                 dir.name.contains("${config.jdkVersion}-openjdk")
             if (!kept) {
                 dir.deleteRecursively()
-                emit(InstallEvent.Log("已删除旧 JDK: ${dir.name}"))
+                emit(InstallEvent.Log(I18n.s(R.string.install_log_removed_jdk, dir.name)))
             }
         }
         // Gradle distributions.
@@ -175,7 +180,7 @@ class EnvInstaller(private val env: EnvManager) {
             if (dir.name.startsWith("gradle-") && dir.name != "gradle-${config.gradleVersion}") {
                 dir.deleteRecursively()
                 env.clearMarker("gradle.${dir.name.removePrefix("gradle-")}")
-                emit(InstallEvent.Log("已删除旧 Gradle: ${dir.name}"))
+                emit(InstallEvent.Log(I18n.s(R.string.install_log_removed_gradle, dir.name)))
             }
         }
         // Android platforms and matching build-tools.
@@ -184,21 +189,21 @@ class EnvInstaller(private val env: EnvManager) {
             if (dir.name !in keepPlatforms) {
                 dir.deleteRecursively()
                 env.clearMarker("platform.${dir.name.removePrefix("android-")}")
-                emit(InstallEvent.Log("已删除旧 Platform: ${dir.name}"))
+                emit(InstallEvent.Log(I18n.s(R.string.install_log_removed_platform, dir.name)))
             }
         }
         if (!config.includeNdk) {
             if (env.ndkRoot.exists()) {
                 env.ndkRoot.deleteRecursively()
                 env.clearMarker("ndk")
-                emit(InstallEvent.Log("已删除 NDK"))
+                emit(InstallEvent.Log(I18n.s(R.string.install_log_removed_ndk)))
             }
         }
         val keepBt = config.sdkApis.map { ToolManifest.buildToolsVersion(it) }.toSet()
         env.buildToolsDir.listFiles()?.forEach { dir ->
             if (dir.isDirectory && dir.name !in keepBt) {
                 dir.deleteRecursively()
-                emit(InstallEvent.Log("已删除旧 Build-Tools: ${dir.name}"))
+                emit(InstallEvent.Log(I18n.s(R.string.install_log_removed_build_tools, dir.name)))
             }
         }
     }
@@ -254,7 +259,7 @@ class EnvInstaller(private val env: EnvManager) {
         """.trimMargin()
         runCatching {
             conf.writeText(content)
-            emit(InstallEvent.Log("已生成 apt 重定向配置"))
+            emit(InstallEvent.Log(I18n.s(R.string.install_log_apt_config)))
         }
     }
 
@@ -301,7 +306,7 @@ class EnvInstaller(private val env: EnvManager) {
                 }
             }
         }
-        if (count > 0) emit(InstallEvent.Log("已重写 $count 个脚本/配置里的 Termux 路径"))
+        if (count > 0) emit(InstallEvent.Log(I18n.s(R.string.install_log_rewrote_paths, count)))
     }
 
     /**
@@ -337,7 +342,7 @@ class EnvInstaller(private val env: EnvManager) {
                 count++
             }
         }
-        if (count > 0) emit(InstallEvent.Log("已修正 $count 个脚本的 shebang 解释器路径"))
+        if (count > 0) emit(InstallEvent.Log(I18n.s(R.string.install_log_fixed_shebangs, count)))
     }
 
     fun rebuildWrappers(emit: (InstallEvent) -> Unit) {
@@ -380,7 +385,7 @@ class EnvInstaller(private val env: EnvManager) {
             wrapper.setExecutable(true, true)
             count++
         }
-        if (count > 0) emit(InstallEvent.Log("已生成 $count 个脚本包装器（修复 pkg 等命令的执行）"))
+        if (count > 0) emit(InstallEvent.Log(I18n.s(R.string.install_log_wrappers, count)))
     }
 
     // ---------------------------------------------------------------------------------------
@@ -389,7 +394,7 @@ class EnvInstaller(private val env: EnvManager) {
         val zip = File(env.archives, "bootstrap.zip")
         val url = ToolManifest.githubUrl(ToolManifest.BOOTSTRAP_URL, cfg.sourceRegion)
         Downloader.download(url, zip) { f, _, _ ->
-            emit(InstallEvent.Progress("Termux 引导", f))
+            emit(InstallEvent.Progress(I18n.s(R.string.install_progress_bootstrap), f))
         }
 
         // The archive holds the *contents* of $PREFIX (bin/, lib/, etc/ ...), not a "usr/"
@@ -420,15 +425,15 @@ class EnvInstaller(private val env: EnvManager) {
                     created++
                 } catch (t: Throwable) {
                     failed++
-                    if (failed <= 5) emit(InstallEvent.Log("创建符号链接失败：${link.name}（${t.message}）"))
+                    if (failed <= 5) emit(InstallEvent.Log(I18n.s(R.string.install_log_symlink_failed, link.name, t.message ?: "")))
                 }
             }
-            emit(InstallEvent.Log("已创建 $created 个符号链接，失败 $failed 个"))
+            emit(InstallEvent.Log(I18n.s(R.string.install_log_symlink_summary, created, failed)))
             symlinkList.delete()
         }
 
         makeExecutable(env.prefix, emit)
-        emit(InstallEvent.Log("引导环境已展开到 ${env.prefix.absolutePath}"))
+        emit(InstallEvent.Log(I18n.s(R.string.install_log_bootstrap_unpacked, env.prefix.absolutePath)))
     }
 
     /** Mark every regular file executable; Android has no real exec bits but tools check mode. */
@@ -444,19 +449,19 @@ class EnvInstaller(private val env: EnvManager) {
         }
         dir.setReadable(true, true)
         dir.setExecutable(true, true)
-        if (count > 0) emit(InstallEvent.Log("已处理 $count 个文件的权限"))
+        if (count > 0) emit(InstallEvent.Log(I18n.s(R.string.install_log_permissions, count)))
     }
 
     private fun verifyShell(emit: (InstallEvent) -> Unit) {
         val sh = env.shell
         if (!sh.exists()) throw IllegalStateException(
-            "引导环境不完整，缺少 ${sh.absolutePath}"
+            I18n.s(R.string.install_error_incomplete, sh.absolutePath)
         )
         val code = shell!!.exec("echo bootstrap-ok", cfg, env.prefix) {
             emit(InstallEvent.Log("bootstrap: $it"))
         }
         if (code != 0) throw IllegalStateException(
-            "引导环境无法执行（退出码 $code），可重试"
+            I18n.s(R.string.install_error_not_executable, code)
         )
     }
 
@@ -489,12 +494,12 @@ class EnvInstaller(private val env: EnvManager) {
                     if (current.size > 0 && deb.length() != current.size) {
                         val got = deb.length()
                         deb.delete(); part.delete()
-                        throw java.io.IOException("归档大小不符（${got}/${current.size}）")
+                        throw java.io.IOException(I18n.s(R.string.install_error_archive_size, got, current.size))
                     }
                     unpackDeb(deb, current.name, emit)
                     return
                 } catch (t: Throwable) {
-                    emit(InstallEvent.Log("源不可用（${t.message}），切换下载源"))
+                    emit(InstallEvent.Log(I18n.s(R.string.install_log_source_switch, t.message ?: "")))
                     // A bad archive would poison every retry, so drop it.
                     if (deb.exists() && deb.length() != current.size) deb.delete()
                 }
@@ -506,21 +511,24 @@ class EnvInstaller(private val env: EnvManager) {
             if (!refreshed) {
                 refreshed = true
                 deb.delete(); part.delete()
-                emit(InstallEvent.Log("软件源中 ${current.name} 下载失败，刷新索引后重试"))
+                emit(InstallEvent.Log(I18n.s(R.string.install_log_index_refresh, current.name)))
                 val fresh = runCatching {
                     repo.refreshIndex { emit(InstallEvent.Log(it)) }[current.name]
                 }.getOrNull()
                 if (fresh != null) {
                     if (fresh.filename != current.filename) {
                         emit(InstallEvent.Log(
-                            "索引已更新：${current.name} ${current.version} → ${fresh.version}"
+                            I18n.s(
+                                R.string.install_log_index_updated,
+                                current.name, current.version, fresh.version,
+                            )
                         ))
                     }
                     current = fresh
                     continue
                 }
             }
-            throw IllegalStateException("全部下载源失败：${current.name}（${current.filename}）")
+            throw IllegalStateException(I18n.s(R.string.install_error_all_sources, current.name, current.filename))
         }
     }
 
@@ -556,7 +564,7 @@ class EnvInstaller(private val env: EnvManager) {
             // A corrupt/partial archive would otherwise fail every retry; remove it so the
             // next attempt re-downloads, while the other components remain untouched.
             if (deb.exists()) deb.delete()
-            throw java.io.IOException("$name 解包失败（退出码 $code），归档已清除")
+            throw java.io.IOException(I18n.s(R.string.install_error_unpack, name, code))
         }
         makeExecutable(File(env.prefix, "bin"), { })
     }
@@ -571,7 +579,7 @@ class EnvInstaller(private val env: EnvManager) {
     private fun installNdk(emit: (InstallEvent) -> Unit) {
         val existing = env.ndkHome()
         if (env.isDone("ndk") && existing != null) {
-            emit(InstallEvent.Log("NDK 已存在（${existing.name}），跳过"))
+            emit(InstallEvent.Log(I18n.s(R.string.install_log_ndk_exists, existing.name)))
             return
         }
         val tar = File(env.archives, "android-ndk-${ToolManifest.NDK_VERSION_LABEL}-aarch64.tar.xz")
@@ -587,12 +595,12 @@ class EnvInstaller(private val env: EnvManager) {
                 break
             } catch (t: Throwable) {
                 last = t
-                emit(InstallEvent.Log("NDK 源不可用，切换下载源"))
+                emit(InstallEvent.Log(I18n.s(R.string.install_log_ndk_source_switch)))
             }
         }
         if (!ok) {
             if (tar.exists()) tar.delete()
-            throw IllegalStateException("NDK 下载失败：${last?.message}")
+            throw IllegalStateException(I18n.s(R.string.install_error_ndk_download, last?.message ?: ""))
         }
 
         val stage = File(env.cache, "ndk-stage").apply {
@@ -608,14 +616,14 @@ class EnvInstaller(private val env: EnvManager) {
             // Corrupt or truncated archive: drop it so the next retry downloads again.
             tar.delete()
             stage.deleteRecursively()
-            throw java.io.IOException("NDK 解包失败（退出码 $code）")
+            throw java.io.IOException(I18n.s(R.string.install_error_ndk_unpack, code))
         }
 
         val top = stage.listFiles()?.firstOrNull {
             File(it, "source.properties").exists() && File(it, "toolchains").exists()
         } ?: run {
             stage.deleteRecursively()
-            throw java.io.IOException("NDK 归档结构异常，未找到 source.properties")
+            throw java.io.IOException(I18n.s(R.string.install_error_ndk_structure))
         }
         val revision = File(top, "source.properties").readLines()
             .firstOrNull { it.startsWith("Pkg.Revision") }
@@ -633,7 +641,7 @@ class EnvInstaller(private val env: EnvManager) {
         makeExecutable(target, emit)
         writeNdkProfile(target, emit)
         env.markDone("ndk")
-        emit(InstallEvent.Log("NDK $revision 已安装到 ${target.absolutePath}"))
+        emit(InstallEvent.Log(I18n.s(R.string.install_log_ndk_installed, revision, target.absolutePath)))
     }
 
     /** Adds ANDROID_NDK_HOME / CMAKE_TOOLCHAIN_FILE to the shell, for cmake/ninja builds. */
@@ -652,13 +660,13 @@ class EnvInstaller(private val env: EnvManager) {
                 "echo \"ANDROID_NDK_HOME=\$ANDROID_NDK_HOME\"\n"
         )
         helper.setExecutable(true, true)
-        emit(InstallEvent.Log("已写入 NDK 环境变量（ndk-env）"))
+        emit(InstallEvent.Log(I18n.s(R.string.install_log_ndk_env)))
     }
 
     private fun installPlatform(api: Int, emit: (InstallEvent) -> Unit) {
         val marker = "platform.$api"
         if (env.isDone(marker) && env.platformJar(api).exists()) {
-            emit(InstallEvent.Log("Platform $api 已存在，跳过") ); return
+            emit(InstallEvent.Log(I18n.s(R.string.install_log_platform_exists, api))); return
         }
         val target = File(env.platformsDir, "android-$api")
         val zip = File(env.archives, "platform-$api.zip")
@@ -692,9 +700,9 @@ class EnvInstaller(private val env: EnvManager) {
         } ?: return
         runCatching {
             android.system.Os.symlink(dotted.absolutePath, canonical.absolutePath)
-            emit(InstallEvent.Log("已创建软链接 android-$api → ${dotted.name}"))
+            emit(InstallEvent.Log(I18n.s(R.string.install_log_platform_symlink, api, dotted.name)))
         }.onFailure {
-            emit(InstallEvent.Log("创建软链接失败：${it.message}"))
+            emit(InstallEvent.Log(I18n.s(R.string.install_log_platform_symlink_failed, it.message ?: "")))
         }
     }
 
@@ -703,7 +711,7 @@ class EnvInstaller(private val env: EnvManager) {
         val marker = "buildtools.$version"
         val target = env.buildToolsDirFor(api)
         if (env.isDone(marker) && File(target, "source.properties").exists()) {
-            emit(InstallEvent.Log("Build-Tools $version 已存在，跳过") ); return
+            emit(InstallEvent.Log(I18n.s(R.string.install_log_build_tools_exists, version))); return
         }
         val zip = File(env.archives, "build-tools-$version.zip")
         Downloader.download(ToolManifest.buildToolsUrl(api), zip) { f, _, _ ->
@@ -749,6 +757,6 @@ class EnvInstaller(private val env: EnvManager) {
         licences.forEach { (name, content) ->
             File(env.licensesDir, name).writeText(content)
         }
-        emit(InstallEvent.Log("已接受 SDK 许可证（${licences.size} 项）"))
+        emit(InstallEvent.Log(I18n.s(R.string.install_log_licenses, licences.size)))
     }
 }

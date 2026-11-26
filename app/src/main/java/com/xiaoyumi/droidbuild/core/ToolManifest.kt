@@ -1,5 +1,8 @@
 package com.xiaoyumi.droidbuild.core
 
+import com.xiaoyumi.droidbuild.I18n
+import com.xiaoyumi.droidbuild.R
+
 /**
  * Central catalogue of downloadable components.
  *
@@ -139,7 +142,7 @@ object ToolManifest {
 
     fun platformUrl(api: Int): String =
         "https://dl.google.com/android/repository/" +
-            (PLATFORM_ARCHIVE[api] ?: error("不支持的 API 级别：$api"))
+            (PLATFORM_ARCHIVE[api] ?: error(I18n.s(R.string.unsupported_api, api)))
 
     /**
      * Build-tools version + archive per API, from repository2-3.xml. AGP needs build-tools for

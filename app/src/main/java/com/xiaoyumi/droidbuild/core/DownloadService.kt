@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import com.xiaoyumi.droidbuild.DroidBuildApp
+import com.xiaoyumi.droidbuild.I18n
 import com.xiaoyumi.droidbuild.R
 import com.xiaoyumi.droidbuild.data.EnvConfig
 import kotlinx.coroutines.CoroutineScope
@@ -63,7 +64,7 @@ class DownloadService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        startForeground(101, buildNotification("准备安装…"))
+        startForeground(101, buildNotification(I18n.s(R.string.install_notification_preparing)))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -94,11 +95,11 @@ class DownloadService : Service() {
                         is InstallEvent.Log -> appendLog(ev.line)
                     }
                 }
-                appendLog("# 安装完成")
+                appendLog(I18n.s(R.string.install_log_complete))
                 state.value = InstallUiState.Done
             } catch (t: Throwable) {
-                appendLog("# 安装失败: ${t.message ?: "未知错误"}")
-                state.value = InstallUiState.Failed(t.message ?: "安装失败")
+                appendLog(I18n.s(R.string.install_log_failed, t.message ?: I18n.s(R.string.install_error_unknown)))
+                state.value = InstallUiState.Failed(t.message ?: I18n.s(R.string.install_error_failed))
             } finally {
                 try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Throwable) {}
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -109,7 +110,7 @@ class DownloadService : Service() {
     }
 
     private fun currentStage(): String =
-        (state.value as? InstallUiState.Update)?.stage ?: "安装中"
+        (state.value as? InstallUiState.Update)?.stage ?: I18n.s(R.string.install_state_installing)
 
     private fun notify(text: String) {
         val nm = getSystemService(NotificationManager::class.java)
@@ -118,7 +119,11 @@ class DownloadService : Service() {
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(CHANNEL, "构建环境安装", NotificationManager.IMPORTANCE_LOW)
+            val ch = NotificationChannel(
+                CHANNEL,
+                I18n.s(R.string.install_notification_channel),
+                NotificationManager.IMPORTANCE_LOW,
+            )
             getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
         }
     }

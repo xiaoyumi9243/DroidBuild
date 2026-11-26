@@ -12,6 +12,8 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.xiaoyumi.droidbuild.DroidBuildApp
+import com.xiaoyumi.droidbuild.I18n
+import com.xiaoyumi.droidbuild.R
 import com.xiaoyumi.droidbuild.core.DownloadService
 import com.xiaoyumi.droidbuild.core.EnvInstaller
 import com.xiaoyumi.droidbuild.core.InstallEvent
@@ -32,6 +34,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val application = app as DroidBuildApp
     private val prefs = application.prefs
+
+    /**
+     * Build logs and snackbars are produced outside the Compose tree, so they cannot use
+     * stringResource(). [I18n] resolves them against the in-app language.
+     */
+    private fun t(@androidx.annotation.StringRes id: Int, vararg args: Any): String =
+        I18n.s(id, *args)
 
     /** Read-only access for UI-only flags (e.g. the SAF hint). */
     val prefsRef get() = prefs
@@ -191,7 +200,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 File(application.filesDir, "env$index").exists()
             ) index++
             id = "env$index"
-            displayName = pendingEnvName ?: "环境 $index"
+            displayName = pendingEnvName ?: t(R.string.env_default_name, index)
         }
 
         File(application.filesDir, id).mkdirs()
@@ -267,7 +276,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteEnvironment(info: com.xiaoyumi.droidbuild.data.EnvironmentInfo) {
         val remaining = environments.value.filterNot { it.id == info.id }
         if (remaining.isEmpty()) {
-            notice.value = "至少保留一个环境"
+            notice.value = t(R.string.env_keep_one)
             return
         }
         viewModelScope.launch(Dispatchers.IO) {
@@ -276,7 +285,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         environments.value = remaining
         prefs.saveEnvironments(remaining)
         if (info.id == activeEnvId.value) switchEnvironment(remaining.first().id)
-        notice.value = "已删除环境「${info.name}」"
+        notice.value = t(R.string.env_deleted, info.name)
     }
 
     /** Whether [id] already has an installed toolchain (reads the per-environment config). */
@@ -324,7 +333,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c: String,
     ) {
         viewModelScope.launch(Dispatchers.IO) {
-            busyMessage.value = "正在生成签名密钥…"
+            busyMessage.value = t(R.string.keystore_generating)
             val result = keystoreManager.create(
                 envConfig.value, name, storePassword, alias, keyPassword,
                 validityYears, cn, ou, o, l, st, c,
@@ -335,9 +344,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val updated = keystores.value.filterNot { it.name == info.name } + info
                     keystores.value = updated
                     prefs.saveKeystores(activeEnvId.value, updated)
-                    notice.value = "密钥「${info.name}」已生成，待校验"
+                    notice.value = t(R.string.keystore_generated_pending, info.name)
                 },
-                onFailure = { notice.value = it.message ?: "生成签名密钥失败" },
+                onFailure = { notice.value = it.message ?: t(R.string.keystore_generate_failed) },
             )
         }
     }
@@ -345,7 +354,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Verifies the credentials of an existing keystore and marks it usable. */
     fun importKeystore(info: KeystoreInfo, storePassword: String, alias: String, keyPassword: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            busyMessage.value = "正在校验签名密钥…"
+            busyMessage.value = t(R.string.keystore_verifying)
             val result = keystoreManager.verify(
                 envConfig.value, info, storePassword, alias, keyPassword
             )
@@ -355,9 +364,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val updated = keystores.value.map { if (it.name == verified.name) verified else it }
                     keystores.value = updated
                     prefs.saveKeystores(activeEnvId.value, updated)
-                    notice.value = "签名密钥「${verified.name}」导入成功"
+                    notice.value = t(R.string.keystore_imported, verified.name)
                 },
-                onFailure = { notice.value = it.message ?: "导入失败" },
+                onFailure = { notice.value = it.message ?: t(R.string.keystore_import_failed) },
             )
         }
     }
@@ -368,7 +377,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun importKeystoreFile(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
-            busyMessage.value = "正在复制 JKS…"
+            busyMessage.value = t(R.string.keystore_copying)
             val displayName = runCatching {
                 application.contentResolver.query(uri, null, null, null, null)?.use { c ->
                     val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
@@ -380,7 +389,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 val name = keystoreManager.uniqueName(base)
                 val stream = application.contentResolver.openInputStream(uri)
-                    ?: throw IllegalStateException("无法读取该文件")
+                    ?: throw IllegalStateException(t(R.string.keystore_unreadable_file))
                 val file = keystoreManager.storeCopy(name, stream)
                 KeystoreInfo(
                     name = name,
@@ -397,11 +406,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val updated = keystores.value + info
                     keystores.value = updated
                     prefs.saveKeystores(activeEnvId.value, updated)
-                    notice.value = "「${info.name}」待校验，点击后输入密码"
+                    notice.value = t(R.string.keystore_pending_verify, info.name)
                 },
                 onFailure = { e ->
                     busyMessage.value = null
-                    notice.value = e.message ?: "导入 JKS 文件失败"
+                    notice.value = e.message ?: t(R.string.keystore_import_file_failed)
                 },
             )
         }
@@ -413,18 +422,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun exportKeystore(info: KeystoreInfo, target: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
-            busyMessage.value = "正在导出 JKS…"
+            busyMessage.value = t(R.string.keystore_exporting)
             val result = runCatching {
                 val source = File(info.path)
-                if (!source.exists()) throw IllegalStateException("密钥文件不存在：${info.path}")
+                if (!source.exists())
+                    throw IllegalStateException(t(R.string.keystore_file_missing, info.path))
                 val out = application.contentResolver.openOutputStream(target)
-                    ?: throw IllegalStateException("无法写入所选位置")
+                    ?: throw IllegalStateException(t(R.string.keystore_target_unwritable))
                 out.use { o -> source.inputStream().use { it.copyTo(o) } }
             }
             busyMessage.value = null
             notice.value = result.fold(
-                onSuccess = { "已导出 ${info.name}.jks" },
-                onFailure = { "导出失败：${it.message}" },
+                onSuccess = { t(R.string.keystore_exported, info.name) },
+                onFailure = { t(R.string.keystore_export_failed, it.message ?: "") },
             )
         }
     }
@@ -434,7 +444,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val updated = keystores.value.filterNot { it.name == info.name }
         keystores.value = updated
         prefs.saveKeystores(activeEnvId.value, updated)
-        notice.value = "已删除签名密钥「${info.name}」"
+        notice.value = t(R.string.keystore_deleted, info.name)
     }
 
     /** True when at least one keystore has been verified and can sign release builds. */
@@ -445,7 +455,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val request = releaseSignRequest.value ?: return
         releaseSignRequest.value = null
         viewModelScope.launch(Dispatchers.IO) {
-            busyMessage.value = "正在签名…"
+            busyMessage.value = t(R.string.sign_signing)
             val apk = File(request)
             // "app-release-unsigned.apk" -> "app-release.apk" so the shared copy reads naturally.
             val signedName = apk.name.replace("-unsigned", "")
@@ -459,12 +469,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val result = keystoreManager.sign(envConfig.value, apk, outFile, info)
             busyMessage.value = null
             if (result.isFailure) {
-                val err = result.exceptionOrNull()?.message ?: "签名失败"
+                val err = result.exceptionOrNull()?.message ?: t(R.string.sign_failed_fallback)
                 emitLog("\n$err\n")
                 notice.value = err
                 return@launch
             }
-            emitLog("已使用签名密钥「${info.name}」签名: ${outFile.name}\n")
+            emitLog(t(R.string.sign_success_log, info.name, outFile.name))
             prepareResult(outFile)
         }
     }
@@ -532,7 +542,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val dst = File(new.path)
                     dst.parentFile?.mkdirs()
                     if (dst.exists() && dst.listFiles()?.isNotEmpty() == true)
-                        throw IllegalStateException("目标路径已存在且非空")
+                        throw IllegalStateException(t(R.string.project_target_exists))
                     src.copyRecursively(dst, overwrite = false)
                     src.deleteRecursively()
                 }
@@ -558,15 +568,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val requiredGradle = gradleForAgp(envConfig.value.agpVersion)
             if (requiredGradle != envConfig.value.gradleVersion) {
                 emitLog(
-                    "! 环境配置的 Gradle ${envConfig.value.gradleVersion} 不满足 AGP " +
-                        "${envConfig.value.agpVersion} 要求的 $requiredGradle，" +
-                        "本次构建自动改用 $requiredGradle，建议在「环境管理 → 更改配置」中更新。\n"
+                    t(
+                        R.string.build_gradle_mismatch_log,
+                        envConfig.value.gradleVersion,
+                        envConfig.value.agpVersion,
+                        requiredGradle,
+                    )
                 )
             }
             if (!File(env.gradleHomeFor(requiredGradle), "bin/gradle").exists()) {
-                val err = "AGP ${envConfig.value.agpVersion} 要求 Gradle $requiredGradle，" +
-                    "当前环境仅安装 ${envConfig.value.gradleVersion}，请到「环境管理 → 更改配置」" +
-                    "选择该 AGP 后重新下载工具链。"
+                val err = t(
+                    R.string.build_gradle_missing,
+                    envConfig.value.agpVersion,
+                    requiredGradle,
+                    envConfig.value.gradleVersion,
+                )
                 emitLog("\n$err\n")
                 notice.value = err
                 _building.value = false
@@ -575,27 +591,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // SDK components are prepared quietly: licence/apt maintenance chatter does not
             // belong in a user-facing build log, only a real failure does.
             runCatching { EnvInstaller(env).ensureSdk(envConfig.value, {}, requiredApi = project.compileSdk) }.onFailure {
-                emitLog("SDK 组件检查失败：${it.message}\n")
+                emitLog(t(R.string.build_sdk_check_failed_log, it.message ?: ""))
             }
             emitLog("> gradle $task\n")
             val buildCfg = envConfig.value.copy(gradleVersion = requiredGradle)
             val code = shell.gradle(projectDir, task, buildCfg) { line ->
                 emitLog(line + "\n")
             }
-            emitLog(if (code == 0) "\n构建成功 (BUILD SUCCESSFUL)\n" else "\n构建失败，退出码 $code\n")
+            emitLog(
+                if (code == 0) t(R.string.build_success_log)
+                else t(R.string.build_failed_log, code)
+            )
             if (code == 0) {
                 val apk = locateApk(projectDir, release)
                 if (apk != null) {
                     if (release) {
                         // Release APKs are unsigned by AGP unless a signingConfig was injected.
                         if (hasUsableKeystore()) {
-                            emitLog("检测到可用签名密钥，请选择要使用的签名密钥\n")
+                            emitLog(t(R.string.build_signing_key_prompt_log))
                             releaseSignRequest.value = apk.absolutePath
                         } else {
                             // No key: still treat the unsigned APK as a normal result — it is
                             // copied to Documents like any other and the result page warns it
                             // cannot install, while leaving the install button usable.
-                            emitLog("未配置签名密钥，构建未签名 release\n")
+                            emitLog(t(R.string.build_release_unsigned_log))
                             prepareResult(apk, unsigned = true)
                         }
                     } else {
@@ -605,8 +624,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             } catch (t: Throwable) {
                 // A crash here would take the whole app down: report it inside the log instead.
-                emitLog("\n内部错误：${t.message ?: t.toString()}\n")
-                notice.value = "构建流程异常：${t.message ?: t.toString()}"
+                emitLog(t(R.string.build_internal_error_log, t.message ?: t.toString()))
+                notice.value = t(R.string.build_flow_failed, t.message ?: t.toString())
             } finally {
                 _building.value = false
             }
@@ -616,7 +635,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun locateApk(projectDir: File, release: Boolean): File? {
         val dir = File(projectDir, "app/build/outputs/apk/${if (release) "release" else "debug"}")
         val apk = dir.listFiles()?.firstOrNull { it.extension == "apk" }
-        emitLog(if (apk != null) "产物: ${apk.absolutePath}\n" else "未找到 APK 产物\n")
+        emitLog(
+            if (apk != null) t(R.string.build_artifact_log, apk.absolutePath)
+            else t(R.string.build_artifact_missing_log)
+        )
         return apk
     }
 
@@ -638,10 +660,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val isPrivate = apk.canonicalPath.startsWith(privateRoot + File.separator)
 
         val installUri = if (isPrivate) {
-            emitLog("APK 位于私有目录，复制至 Documents/DroidBuild\n")
+            emitLog(t(R.string.build_apk_private_copy_log))
             copyToDocuments(apk)
         } else {
-            emitLog("APK 已在公共目录\n")
+            emitLog(t(R.string.build_apk_public_log))
             FileProvider.getUriForFile(
                 application, "com.xiaoyumi.droidbuild.fileprovider", apk
             )
@@ -651,7 +673,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // not kill the app right after a successful copy.
         buildResult.value = withContext(Dispatchers.IO) {
             runCatching { readArchiveInfo(apk, installUri, unsigned) }.getOrElse {
-                emitLog("读取 APK 信息失败：${it.message}\n")
+                emitLog(t(R.string.build_apk_read_failed_log, it.message ?: ""))
                 BuildResultInfo(
                     installUri,
                     projectLabelFallback(apk.absolutePath),
@@ -730,10 +752,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
         else MediaStore.Files.getContentUri("external")
         val uri = resolver.insert(collection, values)
-            ?: throw IllegalStateException("无法通过 MediaStore 创建文件")
+            ?: throw IllegalStateException(t(R.string.media_store_create_failed))
         resolver.openOutputStream(uri)?.use { out ->
             apk.inputStream().use { it.copyTo(out, 64 * 1024) }
-        } ?: throw IllegalStateException("无法写入 MediaStore")
+        } ?: throw IllegalStateException(t(R.string.media_store_write_failed))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             values.clear()
             values.put(MediaStore.MediaColumns.IS_PENDING, 0)
@@ -844,7 +866,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Unit
             } else {
                 throw IllegalStateException(
-                    "无法启动安装器：${firstError?.message}; ${it.message}"
+                    t(
+                        R.string.installer_failed_fmt,
+                        "${firstError?.message}; ${it.message}",
+                    )
                 )
             }
         }
@@ -867,7 +892,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
         if (patched != text) {
             gradleFile.writeText(patched)
-            emitLog("已为工程补充 buildToolsVersion '$version'\n")
+            emitLog(t(R.string.build_patch_build_tools_log, version))
         }
     }
 
